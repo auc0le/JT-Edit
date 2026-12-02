@@ -165,36 +165,12 @@ function generateType2FrameData(frame) {
   const frameWidth = frame[0].length;
   let dataArray = [];
   
-  // Handle different panel layouts based on dimensions
-  if (frameHeight === 24 && (frameWidth === 48 || frameWidth === 64 || frameWidth === 96)) {
-    // 24-row panels (24x48, 24x64, 24x96) use the dual-block, column-major format
-    const blockWidth = frameWidth / 2;
-    
-    // Generate Left Block (columns 0 to blockWidth-1) in column-major order
-    for (let col = 0; col < blockWidth; col++) {
-      for (let row = 0; row < frameHeight; row++) {
-        const hexColor = frame[row][col];
-        const rgb = hexToRgb(hexColor);
-        dataArray.push(rgb.r, rgb.g, rgb.b);
-      }
-    }
-    
-    // Generate Right Block (columns blockWidth to frameWidth-1) in column-major order
-    for (let col = blockWidth; col < frameWidth; col++) {
-      for (let row = 0; row < frameHeight; row++) {
-        const hexColor = frame[row][col];
-        const rgb = hexToRgb(hexColor);
-        dataArray.push(rgb.r, rgb.g, rgb.b);
-      }
-    }
-  } else {
-    // Standard format for other sizes (row-major)
+  // Type 2 (24-bit) data is column-major for every panel size, like the 3-bit format:
+  // each column top to bottom, columns left to right, 3 bytes (R, G, B) per pixel (issue #9)
+  for (let col = 0; col < frameWidth; col++) {
     for (let row = 0; row < frameHeight; row++) {
-      for (let col = 0; col < frameWidth; col++) {
-        const hexColor = frame[row][col];
-        const rgb = hexToRgb(hexColor);
-        dataArray.push(rgb.r, rgb.g, rgb.b);
-      }
+      const rgb = hexToRgb(frame[row][col]);
+      dataArray.push(rgb.r, rgb.g, rgb.b);
     }
   }
   

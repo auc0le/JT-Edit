@@ -1669,14 +1669,7 @@ function convertToPixelArrayFramesType2(jtData, pixelWidth, pixelHeight, totalFr
             pixelArray[row] = new Array(pixelWidth);
         }
         
-        // Handle different panel layouts based on dimensions
-        if (pixelHeight === 24 && (pixelWidth === 48 || pixelWidth === 64 || pixelWidth === 96)) {
-            // 24-row panels (24x48, 24x64, 24x96) use the dual-block, column-major format
-            convertType2DualBlock(jtData, frameStartIndex, pixelArray, pixelWidth, pixelHeight);
-        } else {
-            // Standard format for other sizes (row-major)
-            convertType2Standard(jtData, frameStartIndex, pixelArray, pixelWidth, pixelHeight);
-        }
+        convertType2Frame(jtData, frameStartIndex, pixelArray, pixelWidth, pixelHeight);
         
         pixelArrayFrames.push(pixelArray);
     }
@@ -1684,52 +1677,21 @@ function convertToPixelArrayFramesType2(jtData, pixelWidth, pixelHeight, totalFr
     return pixelArrayFrames;
 }
 
-// --- Convert Type 2 data for dual-block panels (24x48, 24x64, 24x96) --- //
-function convertType2DualBlock(jtData, frameStartIndex, pixelArray, pixelWidth, pixelHeight) {
-    const blockWidth = pixelWidth / 2; // Each block is half the total width
-    const blockSize = blockWidth * pixelHeight * 3; // RGB bytes per block
-    
-    // Process Left Block (columns 0 to blockWidth-1)
+// --- Convert one frame of Type 2 data --- //
+// Type 2 (24-bit) files are column-major for every panel size, like the 3-bit format:
+// each column top to bottom, columns left to right, 3 bytes (R, G, B) per pixel.
+// Device exports for 16x32, 24x48 and 24x64 panels all follow this layout (issue #9).
+function convertType2Frame(jtData, frameStartIndex, pixelArray, pixelWidth, pixelHeight) {
     let dataIndex = frameStartIndex;
-    for (let col = 0; col < blockWidth; col++) {
+    
+    for (let col = 0; col < pixelWidth; col++) {
         for (let row = 0; row < pixelHeight; row++) {
             const red = jtData[dataIndex];
             const green = jtData[dataIndex + 1];
             const blue = jtData[dataIndex + 2];
             dataIndex += 3;
             
-            const hexColor = rgbToHex(red, green, blue);
-            pixelArray[row][col] = hexColor;
-        }
-    }
-    
-    // Process Right Block (columns blockWidth to pixelWidth-1)
-    for (let col = blockWidth; col < pixelWidth; col++) {
-        for (let row = 0; row < pixelHeight; row++) {
-            const red = jtData[dataIndex];
-            const green = jtData[dataIndex + 1];
-            const blue = jtData[dataIndex + 2];
-            dataIndex += 3;
-            
-            const hexColor = rgbToHex(red, green, blue);
-            pixelArray[row][col] = hexColor;
-        }
-    }
-}
-
-// --- Convert Type 2 data for standard panels (row-major format) --- //
-function convertType2Standard(jtData, frameStartIndex, pixelArray, pixelWidth, pixelHeight) {
-    let dataIndex = frameStartIndex;
-    
-    for (let row = 0; row < pixelHeight; row++) {
-        for (let col = 0; col < pixelWidth; col++) {
-            const red = jtData[dataIndex];
-            const green = jtData[dataIndex + 1];
-            const blue = jtData[dataIndex + 2];
-            dataIndex += 3;
-            
-            const hexColor = rgbToHex(red, green, blue);
-            pixelArray[row][col] = hexColor;
+            pixelArray[row][col] = rgbToHex(red, green, blue);
         }
     }
 }
@@ -2085,9 +2047,10 @@ function swapColors() {
         const greenArray = [];
         const blueArray = [];
 
-        // Extract RGB values in row-major order (same as JT file format)
-        for (let row = 0; row < pixelArray.length; row++) {
-            for (let col = 0; col < pixelArray[row].length; col++) {
+        // Extract RGB values in column-major order (same as the JT file format)
+        const textWidth = pixelArray.length ? pixelArray[0].length : 0;
+        for (let col = 0; col < textWidth; col++) {
+            for (let row = 0; row < pixelArray.length; row++) {
                 const hexColor = pixelArray[row][col];
                 const rgb = hexToRgbValues(hexColor);
                 redArray.push(rgb.r);
