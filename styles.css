@@ -1084,6 +1084,11 @@ select.control-input {
     background-position: right 8px center;
     background-size: 16px 16px;
 }
+select.control-input:disabled {   /* locked, e.g. the panel size while importing a picture as a frame */
+    opacity: 0.55;
+    cursor: default;
+    background-image: none;
+}
 .scaling-dialog input[type="color"].control-input {
     width: 64px;
     padding: 2px;
