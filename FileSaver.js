@@ -166,8 +166,8 @@ function generateType2FrameData(frame) {
   let dataArray = [];
   
   // Handle different panel layouts based on dimensions
-  if (frameHeight === 24 && (frameWidth === 48 || frameWidth === 64)) {
-    // 24x48 or 24x64 panels use dual-block, column-major format
+  if (frameHeight === 24 && (frameWidth === 48 || frameWidth === 64 || frameWidth === 96)) {
+    // 24-row panels (24x48, 24x64, 24x96) use the dual-block, column-major format
     const blockWidth = frameWidth / 2;
     
     // Generate Left Block (columns 0 to blockWidth-1) in column-major order

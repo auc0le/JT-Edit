@@ -1670,8 +1670,8 @@ function convertToPixelArrayFramesType2(jtData, pixelWidth, pixelHeight, totalFr
         }
         
         // Handle different panel layouts based on dimensions
-        if (pixelHeight === 24 && (pixelWidth === 48 || pixelWidth === 64)) {
-            // 24x48 or 24x64 panels use dual-block, column-major format
+        if (pixelHeight === 24 && (pixelWidth === 48 || pixelWidth === 64 || pixelWidth === 96)) {
+            // 24-row panels (24x48, 24x64, 24x96) use the dual-block, column-major format
             convertType2DualBlock(jtData, frameStartIndex, pixelArray, pixelWidth, pixelHeight);
         } else {
             // Standard format for other sizes (row-major)
@@ -1684,7 +1684,7 @@ function convertToPixelArrayFramesType2(jtData, pixelWidth, pixelHeight, totalFr
     return pixelArrayFrames;
 }
 
-// --- Convert Type 2 data for dual-block panels (24x48, 24x64) --- //
+// --- Convert Type 2 data for dual-block panels (24x48, 24x64, 24x96) --- //
 function convertType2DualBlock(jtData, frameStartIndex, pixelArray, pixelWidth, pixelHeight) {
     const blockWidth = pixelWidth / 2; // Each block is half the total width
     const blockSize = blockWidth * pixelHeight * 3; // RGB bytes per block
