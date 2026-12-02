@@ -65,7 +65,7 @@ JT-Edit supports two color modes:
 - `generateExportData()` - Convert pixels to JT format
 - `importImage()` - Load and quantize images to 3-bit color
 - `parseJTFile()` - Decode a .jt file's text into frames without touching editor state (used by Open and Import frames)
-- `importFramesFromFiles()` - Import frames (Ctrl+Shift+O): insert the frames of .jt/image files after the current frame as one undo step
+- `importFramesFromFiles()` - Import frames (Ctrl+Shift+O): insert the frames of .jt/image files after the current frame as one undo step; pictures go through the Import image dialog at the document's size
 - `loadPixelArrayFromImage()` → `openImageImportDialog()` / `applyImageImport()` - Import a .png or .jpg through the Import image dialog
 - `imageToPixelArray()` (image-import.js) - Scale an image to a panel size and quantize or dither it to the 3-bit palette
 

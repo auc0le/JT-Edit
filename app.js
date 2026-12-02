@@ -1138,30 +1138,6 @@ function loadPixelArrayFromJTFile(data) {
     }
 }
 
-    // One frame (rows of '#RRGGBB') from a decoded image. quantize = true maps every
-    // pixel to the nearest of the 8 panel colours; false keeps the 24-bit values.
-    function imageToFrame(img, quantize) {
-        const tempCanvas = document.createElement('canvas');
-        const tempCtx = tempCanvas.getContext('2d');
-        tempCanvas.width = img.width;
-        tempCanvas.height = img.height;
-        tempCtx.drawImage(img, 0, 0, img.width, img.height);
-        const imageData = tempCtx.getImageData(0, 0, img.width, img.height).data;
-        const frame = createPixelArray(img.height, img.width, rtmouseBtnColor);
-
-        let dataIndex = 0;
-        for (let y = 0; y < img.height; y++) {
-            for (let x = 0; x < img.width; x++) {
-                const red = imageData[dataIndex];
-                const green = imageData[dataIndex + 1];
-                const blue = imageData[dataIndex + 2];
-                frame[y][x] = quantize ? quantizeColor(red, green, blue) : rgbToHex(red, green, blue);
-                dataIndex += 4; // Move to the next pixel in the image data (RGBA format)
-            }
-        }
-        return frame;
-    }
-
     // Function to load pixel array from image. Every picture goes through the Import image
     // dialog (panel size, fit / fill / stretch, dithering); the document is untouched until
     // the user confirms. image-import.js does the scaling and quantisation.
@@ -1170,7 +1146,10 @@ function loadPixelArrayFromJTFile(data) {
     }
 
     // ---- Import image dialog (markup in index.html, ids imageImport*) ----
-    let imageImportState = null;   // { img, file, sourceWidth, sourceHeight, mode, cache, pixels, targetWidth, targetHeight, returnFocusTo }
+    // Two callers: Open (the picture replaces the document, any panel size) and Import
+    // frames (options.asFrame: the picture becomes one frame of the open document, so the
+    // size is locked to it and the result goes to options.onApply instead of the canvas).
+    let imageImportState = null;   // { img, file, sourceWidth, sourceHeight, mode, cache, pixels, targetWidth, targetHeight, returnFocusTo, asFrame, onApply, onCancel }
 
     const IMAGE_IMPORT_MODE_NOTES = {
         fit: 'Fit keeps the whole picture and letterboxes the rest.',
@@ -1180,7 +1159,9 @@ function loadPixelArrayFromJTFile(data) {
 
     function imageImportEl(id) { return document.getElementById(id); }
 
-    function openImageImportDialog(img, file) {
+    function openImageImportDialog(img, file, options) {
+        const opts = options || {};
+        const asFrame = !!opts.asFrame;
         const II = window.JTEdit.imageImport;
         const modal = imageImportEl('imageImportModal');
         if (!II || !modal) throw new Error('image-import.js is not loaded');
@@ -1188,7 +1169,8 @@ function loadPixelArrayFromJTFile(data) {
         if (!sourceWidth || !sourceHeight) throw new Error('Image has no size');
 
         // The size list mirrors the panel-size dropdown; default to the matching preset
-        // for a panel-sized picture, otherwise to the current canvas size
+        // for a panel-sized picture, otherwise to the current canvas size. A frame can
+        // only be the document's size, so the select is locked there.
         const sizeSelect = imageImportEl('imageImportSize');
         sizeSelect.innerHTML = '';
         II.presetSizes().forEach(p => {
@@ -1198,21 +1180,33 @@ function loadPixelArrayFromJTFile(data) {
             sizeSelect.appendChild(opt);
         });
         const exactPreset = II.isPresetSize(sourceWidth, sourceHeight);
-        sizeSelect.value = exactPreset ? `${sourceHeight}x${sourceWidth}` : `${pixelHeight}x${pixelWidth}`;
+        sizeSelect.value = (exactPreset && !asFrame) ? `${sourceHeight}x${sourceWidth}` : `${pixelHeight}x${pixelWidth}`;
         if (sizeSelect.selectedIndex < 0) sizeSelect.selectedIndex = 0;
+        sizeSelect.disabled = asFrame;
+        const [th, tw] = sizeSelect.value.split('x').map(Number);
+        const exactTarget = sourceWidth === tw && sourceHeight === th;
 
         imageImportState = {
             img, file, sourceWidth, sourceHeight,
             mode: 'fit', cache: null, pixels: null,
-            returnFocusTo: document.activeElement
+            returnFocusTo: document.activeElement,
+            asFrame,
+            onApply: typeof opts.onApply === 'function' ? opts.onApply : null,
+            onCancel: typeof opts.onCancel === 'function' ? opts.onCancel : null
         };
 
         // Dither by default when the panel is 3-bit and the picture has to be scaled
-        imageImportEl('imageImportDither').checked = colorFormat !== '24bit' && !exactPreset;
+        imageImportEl('imageImportDither').checked = colorFormat !== '24bit' && !exactTarget;
         setImageImportMode('fit');
 
-        imageImportEl('imageImportSubtitle').textContent = (file && file.name ? file.name + ' · ' : '') +
-            'Scale the picture to a panel size (height × width). The preview shows exactly what will be imported.';
+        const fileLabel = file && file.name ? file.name + ' · ' : '';
+        imageImportEl('imageImportTitle').textContent = asFrame ? 'Import image as a frame' : 'Import image';
+        imageImportEl('imageImportSubtitle').textContent = fileLabel + (asFrame
+            ? `The picture becomes one frame of this ${pixelHeight} × ${pixelWidth} document. The preview shows exactly what will be imported.`
+            : 'Scale the picture to a panel size (height × width). The preview shows exactly what will be imported.');
+        imageImportEl('imageImportFooterNote').textContent = asFrame
+            ? 'The frame is added after the current frame; Cancel stops the whole import.'
+            : 'Importing replaces the canvas and clears the undo history.';
         imageImportEl('imageImportSourceInfo').textContent = `${sourceHeight} × ${sourceWidth}`;
         imageImportEl('imageImportBackgroundSwatch').style.background = rtmouseBtnColor;
 
@@ -1220,7 +1214,19 @@ function loadPixelArrayFromJTFile(data) {
         modal.classList.add('modal--open');
         modal.setAttribute('aria-hidden', 'false');
         updateImageImportPreview();
-        sizeSelect.focus();
+        (asFrame ? imageImportEl('imageImportApply') : sizeSelect).focus();
+    }
+
+    // Import frames: show the dialog for one picture and resolve with the panel-sized
+    // frame on Import, or null on Cancel / Escape / close (the caller then stops)
+    function importImageAsFrame(img, file) {
+        return new Promise(resolve => {
+            openImageImportDialog(img, file, {
+                asFrame: true,
+                onApply: pixels => resolve(pixels),
+                onCancel: () => resolve(null)
+            });
+        });
     }
 
     function setImageImportMode(mode) {
@@ -1281,22 +1287,30 @@ function loadPixelArrayFromJTFile(data) {
     }
 
     // Cancel, Escape, the close button and a click on the backdrop all end here: nothing changes
-    function closeImageImportDialog() {
+    // (a frame-mode caller is told, so a running Import frames stops)
+    function closeImageImportDialog(applied) {
         const modal = imageImportEl('imageImportModal');
         modal.classList.remove('modal--open');
         modal.setAttribute('aria-hidden', 'true');
         modal.hidden = true;
+        imageImportEl('imageImportSize').disabled = false;
         const s = imageImportState;
         imageImportState = null;
         if (s && s.returnFocusTo && s.returnFocusTo.focus) s.returnFocusTo.focus();
+        if (s && !applied && s.onCancel) s.onCancel();
     }
 
-    // Import: the chosen size becomes the panel size and the picture becomes frame 0 of a static image
+    // Import: the chosen size becomes the panel size and the picture becomes frame 0 of a
+    // static image; in frame mode the panel-sized pixels go to the caller instead
     function applyImageImport() {
         const s = imageImportState;
         if (!s || !s.pixels) return;
         const { pixels, targetWidth: tw, targetHeight: th } = s;
-        closeImageImportDialog();
+        closeImageImportDialog(true);
+        if (s.onApply) {
+            s.onApply(pixels, tw, th);
+            return;
+        }
 
         commitPendingStroke();
         const sizeDropdown = document.getElementById('sizeDropdown');
@@ -1335,10 +1349,11 @@ function loadPixelArrayFromJTFile(data) {
 
     // --- Import frames (issue #7): add a file's frames to the document instead of replacing it ---
 
-    // Fit a frame decoded from another file to this document. A different panel size is
-    // scaled with nearest neighbour, keeping the proportions and centred (the background
+    // Fit a frame decoded from a .jt file to this document. A different panel size is
+    // anchored centred without resampling (pixel art keeps its pixels: the background
     // colour fills gaps, anything that does not fit is cropped), and a 3-bit document
     // quantises every pixel to the 8 panel colours. The input array is not changed.
+    // Pictures do not come through here: image-import.js scales them in the dialog.
     function conformFrame(frame, width, height) {
         let out = frame;
         if (width !== pixelWidth || height !== pixelHeight) {
@@ -1429,9 +1444,11 @@ function loadPixelArrayFromJTFile(data) {
     // "Import frames": decode every picked file in picker order (a static .jt is one
     // frame, an animation .jt all of its frames, an image one frame) and insert all of
     // them after the current frame as one undo step. The document's size, colour depth,
-    // delay and metadata are untouched; imported frames are conformed to them. Nothing
-    // changes until every file has decoded and any size question has been answered, so
-    // a decode failure (alert) or Cancel leaves the document exactly as it was.
+    // delay and metadata are untouched; imported frames are conformed to them. A picture
+    // goes through the Import image dialog (fit / fill / stretch, dithering, preview) at
+    // the document's size; a .jt of another panel size asks once. Nothing changes until
+    // every file has decoded and every question has been answered, so a decode failure
+    // (alert) or Cancel leaves the document exactly as it was.
     async function importFramesFromFiles(fileList) {
         const files = Array.from(fileList || []);
         if (files.length === 0) return false;
@@ -1448,7 +1465,9 @@ function loadPixelArrayFromJTFile(data) {
                 sources.push({ frames: parsed.frames, width: parsed.width, height: parsed.height });
             } else if (isImageFile(file)) {
                 const img = await readFileAsImage(file);
-                sources.push({ frames: [imageToFrame(img, colorFormat === '3bit')], width: img.width, height: img.height });
+                const pixels = await importImageAsFrame(img, file);
+                if (!pixels) return false;   // Cancel in the dialog: nothing has been changed
+                sources.push({ frames: [pixels], width: pixelWidth, height: pixelHeight });
             } else {
                 throw new Error(`${file.name}: not a .jt, .png or .jpg file`);
             }
@@ -1459,8 +1478,8 @@ function loadPixelArrayFromJTFile(data) {
             .map(s => `${s.height} × ${s.width}`))];
         if (otherSizes.length > 0) {
             const ok = confirm(
-                `The imported frames are ${otherSizes.join(' and ')} pixels but this document is ${pixelHeight} × ${pixelWidth}.\n\n` +
-                `Scale the imported frames to fit? They keep their proportions and are centred; ` +
+                `The imported .jt frames are ${otherSizes.join(' and ')} pixels but this document is ${pixelHeight} × ${pixelWidth}.\n\n` +
+                `Add them anyway? They keep their pixels and are centred; ` +
                 `the background colour fills any gap and anything that does not fit is cropped.`
             );
             if (!ok) return false;   // Cancel: nothing has been changed
