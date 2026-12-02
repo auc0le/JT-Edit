@@ -80,6 +80,11 @@
                 <span>Open</span>
             </button>
             <input type="file" id="imageInput" accept=".jpeg,.jpg,.png,.jt" class="sr-only" tabindex="-1" aria-hidden="true">
+            <button type="button" id="importFramesButton" onclick="openFrameImport()" class="btn tooltip tooltip--below" data-tooltip="Import frames · Add a file's frames after the current frame · Ctrl+Shift+O">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 4h10a2 2 0 0 1 2 2v10"/><rect x="3" y="8" width="12" height="12" rx="2"/><path d="M9 11.5v5M6.5 14h5"/></svg>
+                <span>Import</span>
+            </button>
+            <input type="file" id="frameImportInput" accept=".jt,.png,.jpg,.jpeg" multiple class="sr-only" tabindex="-1" aria-hidden="true">
 
             <div class="split">
                 <button type="button" onclick="saveToFile()" class="btn btn--primary tooltip tooltip--below" data-tooltip="Save in the selected format · Ctrl+S">
@@ -368,6 +373,7 @@
                     <h3>File</h3>
                     <div class="shortcut-list">
                         <div class="shortcut-item"><span class="shortcut-key">Ctrl+O</span><span class="shortcut-desc">Open a .jt, .png or .jpg file</span></div>
+                        <div class="shortcut-item"><span class="shortcut-key">Ctrl+Shift+O</span><span class="shortcut-desc">Import frames: add the frames of .jt or image files after the current frame</span></div>
                         <div class="shortcut-item"><span class="shortcut-key">Ctrl+S</span><span class="shortcut-desc">Save in the selected format</span></div>
                     </div>
                 </div>
@@ -418,6 +424,7 @@
                         <div class="shortcut-item"><span class="shortcut-key">← / →</span><span class="shortcut-desc">Previous / next frame</span></div>
                         <div class="shortcut-item"><span class="shortcut-key">Ctrl+N</span><span class="shortcut-desc">Add an empty frame</span></div>
                         <div class="shortcut-item"><span class="shortcut-key">Ctrl+D</span><span class="shortcut-desc">Duplicate the current frame</span></div>
+                        <div class="shortcut-item"><span class="shortcut-key">Ctrl+Shift+O</span><span class="shortcut-desc">Import frames from .jt or image files after the current frame (one undo step)</span></div>
                         <div class="shortcut-item"><span class="shortcut-key">Delete</span><span class="shortcut-desc">Delete the current frame</span></div>
                         <div class="shortcut-item"><span class="shortcut-key">Escape</span><span class="shortcut-desc">Stop playback</span></div>
                         <div class="shortcut-item"><span class="shortcut-key">Drag a frame</span><span class="shortcut-desc">Reorder frames in the timeline</span></div>

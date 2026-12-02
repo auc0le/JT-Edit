@@ -385,6 +385,39 @@ class FrameAction extends Action {
 }
 
 /**
+ * Insert Frames Action - "Import frames": a run of frames spliced into the live
+ * pixelArrayFrames array at one index, as a single undo step. The array is changed
+ * in place (never replaced) because the timeline, earlier PixelActions and a pending
+ * stroke all hold its reference. onChange(selectIndex) lets app.js resync its
+ * counters, canvas and timeline after each execute/undo; the index it receives is
+ * the first inserted frame on execute and the frame before the insertion point on
+ * undo (app.js clamps it).
+ */
+class InsertFramesAction extends Action {
+    constructor(pixelArrayFrames, index, frames, onChange = null) {
+        super(`Insert ${frames.length} frame(s)`);
+        this.pixelArrayFrames = pixelArrayFrames;
+        this.index = index;
+        this.frames = frames;
+        this.onChange = onChange;
+    }
+
+    execute() {
+        this.pixelArrayFrames.splice(this.index, 0, ...this.frames);
+        if (this.onChange) this.onChange(this.index);
+    }
+
+    undo() {
+        this.pixelArrayFrames.splice(this.index, this.frames.length);
+        if (this.onChange) this.onChange(this.index - 1);
+    }
+
+    canMergeWith(otherAction) {
+        return false;
+    }
+}
+
+/**
  * History Manager - Manages undo/redo stacks
  * Single Responsibility: Manages action history
  * Open/Closed: Can work with any Action subclass
@@ -520,5 +553,6 @@ window.JTEdit.History = {
     SelectionAction,
     FillAction,
     TransformAction,
-    FrameAction
+    FrameAction,
+    InsertFramesAction
 };

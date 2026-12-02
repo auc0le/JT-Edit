@@ -63,6 +63,8 @@ JT-Edit supports two color modes:
 - `drawPixels()` - Render to canvas using divs
 - `generateExportData()` - Convert pixels to JT format
 - `importImage()` - Load and quantize images to 3-bit color
+- `parseJTFile()` - Decode a .jt file's text into frames without touching editor state (used by Open and Import frames)
+- `importFramesFromFiles()` - Import frames (Ctrl+Shift+O): insert the frames of .jt/image files after the current frame as one undo step
 
 ## Development Guidelines
 

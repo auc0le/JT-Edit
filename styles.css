@@ -148,7 +148,7 @@ button:focus:not(:focus-visible) { outline: none; }
 .topbar__group { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .topbar__group--left { width: 220px; gap: 10px; }
 .topbar__group--centre { flex: 1 1 auto; justify-content: center; gap: 10px; }
-.topbar__group--right { width: 420px; justify-content: flex-end; }
+.topbar__group--right { width: 496px; justify-content: flex-end; }   /* undo, redo, Open, Import, Save + format, Help */
 .split { flex-shrink: 0; }
 
 .brand {

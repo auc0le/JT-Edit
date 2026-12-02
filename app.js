@@ -566,6 +566,19 @@ document.addEventListener('DOMContentLoaded', function() {
             event.target.value = ''; // so the same file can be opened again
         });
 
+        // Event listener for the "Import frames" input: adds to the document instead of
+        // replacing it (see importFramesFromFiles)
+        const frameImportInput = document.getElementById('frameImportInput');
+        frameImportInput.addEventListener('change', function (event) {
+            const files = Array.from(event.target.files || []);
+            event.target.value = ''; // so the same files can be imported again
+            if (files.length === 0) return;
+            importFramesFromFiles(files).catch(error => {
+                console.error('Error importing frames:', error);
+                alert(`Nothing was imported.\n${error && error.message ? error.message : error}`);
+            });
+        });
+
         // Event listener for palette icon click - removed (now using unified color selector)
 
         // Event listener for right click icon click - removed (now using unified color selector)
@@ -977,6 +990,11 @@ document.addEventListener('DOMContentLoaded', function() {
         imageInput.click();
     };
 
+    // Function to open the Import frames picker (Ctrl+Shift+O, #importFramesButton)
+    window.openFrameImport = function() {
+        document.getElementById('frameImportInput').click();
+    };
+
     document.getElementById("backButton").addEventListener("click", () => handleButtonClick("backButton"));
     document.getElementById("playPauseButton").addEventListener("click", () => handleButtonClick("playPauseButton"));
     document.getElementById("forwardButton").addEventListener("click", () => handleButtonClick("forwardButton"));
@@ -1047,69 +1065,35 @@ document.addEventListener('DOMContentLoaded', function() {
         return NewPixelArray;
     }
 
- // Function to load pixel array from .JT file
+ // Function to load pixel array from .JT file (Open: the file replaces the whole document)
 function loadPixelArrayFromJTFile(data) {
     try {
-        const jsonDataString = data.trim().replace(/^\[|\]$/g, '');
-        const jsonData = JSON.parse(jsonDataString);
+        const parsed = parseJTFile(data);
 
-        // Check the data type
-        dataType = jsonData.dataType;
-        
-        if (dataType === 0 && jsonData.data.aniData) {
-            console.log("animation JT file");
-            currentMode = 'animation';
-            totalFrames = jsonData.data.frameNum;
-            console.log("totalFrames " + totalFrames); 
-            console.log("delays " + jsonData.data.delays);
-
-            // Populate pixelArrayFrames with each frame
-            pixelHeight     = jsonData.data.pixelHeight;
-            pixelWidth      = jsonData.data.pixelWidth;
-            delays          = jsonData.data.delays;
+        // The document takes the file's type, size and depth
+        dataType = parsed.isAnimation ? 0 : 1;
+        currentMode = parsed.isAnimation ? 'animation' : 'static';
+        totalFrames = parsed.frames.length;
+        pixelHeight     = parsed.height;
+        pixelWidth      = parsed.width;
+        colorFormat     = parsed.colorFormat;
+        if (parsed.isAnimation) {
+            console.log("totalFrames " + totalFrames);
+            console.log("delays " + parsed.delays);
+            delays          = parsed.delays;
             document.getElementById("delay_id").value=delays.toString();
-            
-            // Detect format based on aniType and set colorFormat
-            aniType = jsonData.data.aniType || 1;
-            if (aniType === 2) {
-                colorFormat = '24bit';
-                console.log("24-bit RGB animation file detected");
-                pixelArrayFrames = convertToPixelArrayFramesType2(jsonData.data.aniData, pixelWidth, pixelHeight, totalFrames);
-            } else {
-                colorFormat = '3bit';
-                console.log("3-bit indexed animation file detected");
-                pixelArrayFrames = convertToPixelArrayFrames(jsonData.data.aniData, pixelWidth, pixelHeight, totalFrames);
-            }
-
-        } else if (dataType === 1 && jsonData.data.graffitiData) {
-            console.log("static JT file");
-            currentMode = 'static';
-            totalFrames = 1;
-            pixelHeight     = jsonData.data.pixelHeight;
-            pixelWidth      = jsonData.data.pixelWidth;
-            
-            // Detect format based on graffitiType and set colorFormat
-            graffitiType = jsonData.data.graffitiType || 1;
-            if (graffitiType === 2) {
-                colorFormat = '24bit';
-                console.log("24-bit RGB static file detected");
-                pixelArrayFrames = convertToPixelArrayFramesType2(jsonData.data.graffitiData, pixelWidth, pixelHeight, totalFrames);
-            } else {
-                colorFormat = '3bit';
-                console.log("3-bit indexed static file detected");
-                pixelArrayFrames = convertToPixelArrayFrames(jsonData.data.graffitiData, pixelWidth, pixelHeight, totalFrames);
-            }
-
-        } else {
-            console.error('Unsupported data type');
         }
-        
+        // Size dropdown and frame 0 follow the loaded file (the decoders used to do this)
+        document.getElementById("sizeDropdown").value=pixelHeight.toString()+"x"+pixelWidth.toString();
+        currentFrameIndex=0;
+        pixelArrayFrames = parsed.frames;
+
         // Both type fields follow the detected depth (a later mode switch saves the other kind)
         graffitiType = aniType = (colorFormat === '24bit') ? 2 : 1;
         // Keep the file's static metadata for the round trip
-        if (jsonData.data.mode !== undefined) mode = jsonData.data.mode;
-        if (jsonData.data.speed !== undefined) speed = jsonData.data.speed;
-        if (jsonData.data.stayTime !== undefined) stayTime = jsonData.data.stayTime;
+        if (parsed.meta.mode !== undefined) mode = parsed.meta.mode;
+        if (parsed.meta.speed !== undefined) speed = parsed.meta.speed;
+        if (parsed.meta.stayTime !== undefined) stayTime = parsed.meta.stayTime;
 
         // Update the color format dropdown to match detected format
         document.getElementById("colorFormatDropdown").value = colorFormat;
@@ -1138,15 +1122,32 @@ function loadPixelArrayFromJTFile(data) {
     }
 }
 
-    // Function to load pixel array from image
-    function loadPixelArrayFromImage(img) {
+    // One frame (rows of '#RRGGBB') from a decoded image. quantize = true maps every
+    // pixel to the nearest of the 8 panel colours; false keeps the 24-bit values.
+    function imageToFrame(img, quantize) {
         const tempCanvas = document.createElement('canvas');
         const tempCtx = tempCanvas.getContext('2d');
         tempCanvas.width = img.width;
         tempCanvas.height = img.height;
         tempCtx.drawImage(img, 0, 0, img.width, img.height);
         const imageData = tempCtx.getImageData(0, 0, img.width, img.height).data;
-        img_gbl = tempCtx.getImageData(0, 0, img.width, img.height)
+        const frame = createPixelArray(img.height, img.width, rtmouseBtnColor);
+
+        let dataIndex = 0;
+        for (let y = 0; y < img.height; y++) {
+            for (let x = 0; x < img.width; x++) {
+                const red = imageData[dataIndex];
+                const green = imageData[dataIndex + 1];
+                const blue = imageData[dataIndex + 2];
+                frame[y][x] = quantize ? quantizeColor(red, green, blue) : rgbToHex(red, green, blue);
+                dataIndex += 4; // Move to the next pixel in the image data (RGBA format)
+            }
+        }
+        return frame;
+    }
+
+    // Function to load pixel array from image (Open: the image replaces the whole document)
+    function loadPixelArrayFromImage(img) {
         //update size format (only the panel presets are valid sizes)
         const sizeSelect = document.getElementById("sizeDropdown");
         const sizeValue = img.height.toString()+"x"+img.width.toString();
@@ -1162,23 +1163,9 @@ function loadPixelArrayFromJTFile(data) {
         pixelArrayFrames = [[]];
         currentFrameIndex = 0;
         totalFrames = 1;
-        pixelArrayFrames[currentFrameIndex] = createPixelArray(img.height, img.width, rtmouseBtnColor);
-
-        let dataIndex = 0;
-        for (let y = 0; y < img.height; y++) {
-            for (let x = 0; x < img.width; x++) {
-                const red = imageData[dataIndex];
-                const green = imageData[dataIndex + 1];
-                const blue = imageData[dataIndex + 2];
-
-                // Convert to 3-bit color space
-                const quantizedColor = quantizeColor(red, green, blue);            
-                pixelArray[y][x] = quantizedColor;
-                dataIndex += 4; // Move to the next pixel in the image data (RGBA format)
-            }
-        }
-
-        pixelArrayFrames[currentFrameIndex] = pixelArray;
+        // An opened image is always quantised to the 8 panel colours (Import frames
+        // follows the document's colour depth instead)
+        pixelArrayFrames[currentFrameIndex] = imageToFrame(img, true);
         commitPendingStroke();
         historyManager.clear();
         selectionManager.clear();
@@ -1194,6 +1181,146 @@ function loadPixelArrayFromJTFile(data) {
         drawPixels();
         updateTextDisplay();
     }
+
+    // --- Import frames (issue #7): add a file's frames to the document instead of replacing it ---
+
+    // Fit a frame decoded from another file to this document. A different panel size is
+    // scaled with nearest neighbour, keeping the proportions and centred (the background
+    // colour fills gaps, anything that does not fit is cropped), and a 3-bit document
+    // quantises every pixel to the 8 panel colours. The input array is not changed.
+    function conformFrame(frame, width, height) {
+        let out = frame;
+        if (width !== pixelWidth || height !== pixelHeight) {
+            out = canvasScaler.scalePixelArray(frame, width, height, pixelWidth, pixelHeight, {
+                algorithm: 'nearest',
+                positioning: { vertical: 'center', horizontal: 'middle' },
+                backgroundColor: rtmouseBtnColor
+            }).pixels;
+        }
+        if (colorFormat === '3bit') {
+            out = out.map(row => row.map(hex => {
+                const rgb = hexToRgbValues(hex);
+                return quantizeColor(rgb.r, rgb.g, rgb.b);
+            }));
+        }
+        return out;
+    }
+
+    // Stop playback and reset the play button (the timer chain would end on its own once
+    // isPlaying is false, but the icon is what the timeline reads for "playing")
+    function stopPlayback() {
+        isPlaying = false;
+        clearTimeout(animationTimer);
+        animationTimer = null;
+        const playPauseIcon = document.querySelector("#playPauseButton i");
+        if (playPauseIcon) {
+            playPauseIcon.classList.remove("fa-pause");
+            playPauseIcon.classList.add("fa-play");
+        }
+    }
+
+    // pixelArrayFrames changed length in place (insert, or its undo/redo): bring the
+    // counters, frame readout, canvas and timeline back in step and show selectIndex
+    function resyncFrames(selectIndex) {
+        totalFrames = pixelArrayFrames.length;
+        currentFrameIndex = Math.max(0, Math.min(selectIndex, totalFrames - 1));
+        updateFrameDisplay();
+        if (window.JTEdit.timeline) window.JTEdit.timeline.invalidate();
+        drawPixels();
+        updateTextDisplay();
+    }
+
+    // Insert frames (already conformed to this document) at index `at` as ONE undo step.
+    // A static document is switched to animation first so its canvas becomes frame 1.
+    // Undo removes the inserted frames again but leaves the mode as animation: the
+    // switch is a view/dropdown state rather than pixel data, and Ctrl+M restores it.
+    function insertFrames(frames, at) {
+        if (!Array.isArray(frames) || frames.length === 0) return false;
+        commitPendingStroke();   // a stroke belongs to the frame it started on
+        stopPlayback();
+        if (currentMode !== "animation") {
+            document.getElementById("modeDropdown").value = "animation";
+            handleModeChange();
+        }
+        const index = Math.max(0, Math.min(at, pixelArrayFrames.length));
+        // The action splices pixelArrayFrames IN PLACE. It must never be reassigned here:
+        // the timeline, earlier PixelActions and a pending stroke all hold the reference.
+        historyManager.execute(new window.JTEdit.History.InsertFramesAction(pixelArrayFrames, index, frames, resyncFrames));
+        return true;
+    }
+
+    function readFileAsText(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error(`${file.name}: the file could not be read`));
+            reader.readAsText(file);
+        });
+    }
+
+    function readFileAsImage(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = () => reject(new Error(`${file.name}: not an image this browser can decode`));
+                img.src = reader.result;
+            };
+            reader.onerror = () => reject(new Error(`${file.name}: the file could not be read`));
+            reader.readAsDataURL(file);
+        });
+    }
+
+    const isJTFile = (file) => /\.jt$/i.test(file.name || '');
+    const isImageFile = (file) => file.type === 'image/jpeg' || file.type === 'image/png' || /\.(png|jpe?g)$/i.test(file.name || '');
+
+    // "Import frames": decode every picked file in picker order (a static .jt is one
+    // frame, an animation .jt all of its frames, an image one frame) and insert all of
+    // them after the current frame as one undo step. The document's size, colour depth,
+    // delay and metadata are untouched; imported frames are conformed to them. Nothing
+    // changes until every file has decoded and any size question has been answered, so
+    // a decode failure (alert) or Cancel leaves the document exactly as it was.
+    async function importFramesFromFiles(fileList) {
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return false;
+
+        const sources = [];   // { frames, width, height } per file, in picker order
+        for (const file of files) {
+            if (isJTFile(file)) {
+                let parsed;
+                try {
+                    parsed = parseJTFile(await readFileAsText(file));
+                } catch (error) {
+                    throw new Error(`${file.name}: ${error && error.message ? error.message : error}`);
+                }
+                sources.push({ frames: parsed.frames, width: parsed.width, height: parsed.height });
+            } else if (isImageFile(file)) {
+                const img = await readFileAsImage(file);
+                sources.push({ frames: [imageToFrame(img, colorFormat === '3bit')], width: img.width, height: img.height });
+            } else {
+                throw new Error(`${file.name}: not a .jt, .png or .jpg file`);
+            }
+        }
+
+        const otherSizes = [...new Set(sources
+            .filter(s => s.width !== pixelWidth || s.height !== pixelHeight)
+            .map(s => `${s.height} × ${s.width}`))];
+        if (otherSizes.length > 0) {
+            const ok = confirm(
+                `The imported frames are ${otherSizes.join(' and ')} pixels but this document is ${pixelHeight} × ${pixelWidth}.\n\n` +
+                `Scale the imported frames to fit? They keep their proportions and are centred; ` +
+                `the background colour fills any gap and anything that does not fit is cropped.`
+            );
+            if (!ok) return false;   // Cancel: nothing has been changed
+        }
+
+        const frames = [];
+        sources.forEach(s => s.frames.forEach(f => frames.push(conformFrame(f, s.width, s.height))));
+        return insertFrames(frames, currentFrameIndex + 1);
+    }
+
+    // --- End Import frames ---
 
     // Function to update text display below canvas with binary representation of 3-bit color space
     // function updateTextDisplay() moved outside event listener
@@ -1578,13 +1705,69 @@ function loadPixelArrayFromJTFile(data) {
             if (!Number.isNaN(typedDelay) && typedDelay >= 20) delays = typedDelay;
         }  
 
+// --- Decode the text of a .jt file into frames, without touching the editor state --- //
+// Returns { frames, width, height, colorFormat ('3bit'|'24bit'), isAnimation, delays, meta }
+// where frames[i][row][col] is '#RRGGBB' and meta holds the file's mode/speed/stayTime.
+// Throws for anything that is not a static (dataType 1) or animation (dataType 0) JT
+// file, including a data array shorter than its declared size needs, so the caller
+// decides: Open logs it, Import frames reports it and leaves the document alone.
+// Note the 3-bit layout: the data is plane-major across the WHOLE animation (every
+// frame's red bytes, then every frame's green bytes, then blue), so frames of two
+// files cannot be merged by concatenating their arrays; they must be decoded first.
+function parseJTFile(text) {
+    const jsonDataString = String(text).trim().replace(/^\[|\]$/g, '');
+    const jsonData = JSON.parse(jsonDataString);
+    const d = jsonData && jsonData.data;
+    if (!d) throw new Error('not a JT file (no data block)');
+    const width = d.pixelWidth;
+    const height = d.pixelHeight;
+    if (!(width > 0 && height > 0)) throw new Error('not a JT file (no panel size)');
+
+    let isAnimation, data, frameNum, typeField;
+    if (jsonData.dataType === 0 && d.aniData) {
+        console.log("animation JT file");
+        isAnimation = true;
+        data = d.aniData;
+        frameNum = d.frameNum;
+        typeField = d.aniType || 1;
+    } else if (jsonData.dataType === 1 && d.graffitiData) {
+        console.log("static JT file");
+        isAnimation = false;
+        data = d.graffitiData;
+        frameNum = 1;
+        typeField = d.graffitiType || 1;
+    } else {
+        throw new Error('unsupported JT data type');
+    }
+    if (!(frameNum > 0)) throw new Error('JT file declares no frames');
+
+    const depth = typeField === 2 ? '24bit' : '3bit';
+    // Type 2 stores 3 bytes per pixel per frame; type 1 stores one bit per pixel in 3 planes
+    const expected = depth === '24bit' ? width * height * 3 * frameNum : (width * height / 8) * 3 * frameNum;
+    if (!Array.isArray(data) || data.length < expected) {
+        throw new Error(`JT data is truncated (${Array.isArray(data) ? data.length : 0} of ${expected} bytes)`);
+    }
+    console.log(`${depth === '24bit' ? '24-bit RGB' : '3-bit indexed'} ${isAnimation ? 'animation' : 'static'} file detected`);
+
+    const frames = depth === '24bit'
+        ? convertToPixelArrayFramesType2(data, width, height, frameNum)
+        : convertToPixelArrayFrames(data, width, height, frameNum);
+    return {
+        frames,
+        width,
+        height,
+        colorFormat: depth,
+        isAnimation,
+        delays: d.delays,
+        meta: { mode: d.mode, speed: d.speed, stayTime: d.stayTime, aniType: d.aniType, graffitiType: d.graffitiType }
+    };
+}
+
 // --- Reads animation and static data from coolLED v2.1.x --- //
+// Pure: returns the frames; the caller owns the editor state (size dropdown, current frame)
 function convertToPixelArrayFrames(jtData, pixelWidth, pixelHeight, totalFrames) {
-    //set the size
-    document.getElementById("sizeDropdown").value=pixelHeight.toString()+"x"+pixelWidth.toString();
-    //set to frame 0
-    currentFrameIndex=0;
     const pixelArrayFrames = [];
+    var pixelArray;
     const pixelsPerColor = pixelWidth * pixelHeight/8   //is 64 for 16x32 file, 64*3=192 elements for 3 colors
     var i,j;var curRow;var frameIndex;var curRowx=0;
     var redArr=[];var greenArr=[];var blueArr=[];
@@ -1653,10 +1836,8 @@ return pixelArrayFrames
 }//function
 
 // --- Convert Type 2 (24-bit RGB) JT data to pixel array frames --- //
+// Pure: returns the frames; the caller owns the editor state (size dropdown, current frame)
 function convertToPixelArrayFramesType2(jtData, pixelWidth, pixelHeight, totalFrames) {
-    document.getElementById("sizeDropdown").value = pixelHeight.toString() + "x" + pixelWidth.toString();
-    currentFrameIndex = 0;
-    
     const pixelArrayFrames = [];
     const pixelsPerFrame = pixelWidth * pixelHeight;
     

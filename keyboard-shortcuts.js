@@ -198,6 +198,13 @@ document.addEventListener('DOMContentLoaded', function() {
             window.openFileInput();
         }
     });
+
+    // Import frames: add the frames of .jt / image files after the current frame
+    shortcuts.register('ctrl+shift+o', () => {
+        if (window.openFrameImport) {
+            window.openFrameImport();
+        }
+    });
     
     shortcuts.register('ctrl+s', () => {
         if (window.saveToFile) {
