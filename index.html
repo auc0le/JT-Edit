@@ -13,6 +13,7 @@
     <script src="selection.js"></script>
     <script src="history.js"></script>
     <script src="scaling.js"></script>
+    <script src="image-import.js"></script>
     <script src="keyboard-shortcuts.js"></script>
     <script src="app.js"></script>
     <script src="saveas.js"></script>
@@ -374,6 +375,7 @@
                     <div class="shortcut-list">
                         <div class="shortcut-item"><span class="shortcut-key">Ctrl+O</span><span class="shortcut-desc">Open a .jt, .png or .jpg file</span></div>
                         <div class="shortcut-item"><span class="shortcut-key">Ctrl+Shift+O</span><span class="shortcut-desc">Import frames: add the frames of .jt or image files after the current frame</span></div>
+                        <div class="shortcut-item"><span class="shortcut-key">.png / .jpg</span><span class="shortcut-desc">Import image dialog: pick the panel size, Fit / Fill / Stretch and dithering</span></div>
                         <div class="shortcut-item"><span class="shortcut-key">Ctrl+S</span><span class="shortcut-desc">Save in the selected format</span></div>
                     </div>
                 </div>
@@ -441,6 +443,66 @@
         </div>
         <div class="modal__footer">
             <button id="closeHelpModalFooter" class="btn btn--primary">Done</button>
+        </div>
+    </div>
+</div>
+
+<!-- ===== Import image dialog (app.js opens this for a .png or .jpg; image-import.js scales the picture) ===== -->
+<div id="imageImportModal" class="modal image-import" role="dialog" aria-modal="true" aria-labelledby="imageImportTitle" aria-describedby="imageImportSubtitle" aria-hidden="true" hidden>
+    <div class="modal__content image-import__content">
+        <div class="modal__header">
+            <div>
+                <h2 id="imageImportTitle" class="modal__title">Import image</h2>
+                <p id="imageImportSubtitle" class="modal__subtitle">Scale the picture to a panel size (height × width). The preview shows exactly what will be imported.</p>
+            </div>
+            <button id="imageImportClose" class="btn btn--icon-sm" aria-label="Close">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+        </div>
+        <div class="modal__body">
+            <div class="image-import__preview-box">
+                <canvas id="imageImportPreview" class="preview-canvas image-import__preview" width="384" height="64" role="img" aria-label="Preview of the imported picture"></canvas>
+                <div class="image-import__sizes">
+                    <span>Picture <span id="imageImportSourceInfo">–</span></span>
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                    <span>Panel <span id="imageImportTargetInfo">–</span></span>
+                </div>
+            </div>
+            <div class="image-import__options">
+                <div class="option-group">
+                    <label for="imageImportSize">Panel size</label>
+                    <select id="imageImportSize" class="control-input select--mono"></select>
+                </div>
+                <div class="option-group">
+                    <span id="imageImportModeLabel" class="image-import__label">Scaling</span>
+                    <div id="imageImportMode" class="btn-group image-import__modes" role="group" aria-labelledby="imageImportModeLabel">
+                        <button type="button" class="btn btn--primary" data-mode="fit" aria-pressed="true">Fit</button>
+                        <button type="button" class="btn" data-mode="fill" aria-pressed="false">Fill</button>
+                        <button type="button" class="btn" data-mode="stretch" aria-pressed="false">Stretch</button>
+                    </div>
+                    <span id="imageImportModeNote" class="image-import__note">Fit keeps the whole picture and letterboxes the rest.</span>
+                </div>
+                <div class="option-group">
+                    <span class="image-import__label">Colour</span>
+                    <div class="image-import__toggle">
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="imageImportDither" aria-describedby="imageImportDitherNote">
+                            <span class="toggle-slider"></span>
+                        </label>
+                        <label for="imageImportDither">Dither</label>
+                    </div>
+                    <span id="imageImportDitherNote" class="image-import__note">Floyd–Steinberg error diffusion suggests shades with patterns of the 8 panel colours.</span>
+                </div>
+            </div>
+            <div class="image-import__bg">
+                <span id="imageImportBackgroundSwatch" class="swatch-legend__dot" aria-hidden="true"></span>
+                <span class="image-import__note">Letterbox bars and transparent areas use the background colour (the lower chip in the tool rail).</span>
+            </div>
+        </div>
+        <div class="modal__footer">
+            <span class="footer-note">Importing replaces the canvas and clears the undo history.</span>
+            <button id="imageImportCancel" class="btn btn--secondary">Cancel</button>
+            <button id="imageImportApply" class="btn btn--primary">Import</button>
         </div>
     </div>
 </div>

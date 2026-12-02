@@ -539,25 +539,41 @@ document.addEventListener('DOMContentLoaded', function() {
         imageInput.addEventListener('change', function (event) {
             const file = event.target.files[0];
             if (file) {
+                // Some systems hand over an empty MIME type; fall back to the extension
+                const ext = (file.name || '').toLowerCase().split('.').pop();
+                const isJT = ext === 'jt';
+                const isImage = file.type === 'image/jpeg' || file.type === 'image/png' ||
+                    (!file.type && (ext === 'jpg' || ext === 'jpeg' || ext === 'png'));
+                if (!isJT && !isImage) {
+                    console.error('Unsupported file type', file.type, file.name);
+                    alert('Unsupported file type. Open a .jt, .png or .jpg file.');
+                    event.target.value = '';
+                    return;
+                }
                 const reader = new FileReader();
+                reader.onerror = function () { alert('Could not read this file.'); };
                 reader.onload = function (e) {
-                    if (file.type === 'image/jpeg' || file.type === 'image/png') {
+                    if (isImage) {
                         const img = new Image();
                         img.onload = function () {
-                            loadPixelArrayFromImage(img);
-                            drawPixels();
+                            try {
+                                // Opens the Import image dialog; the document changes only on Import
+                                loadPixelArrayFromImage(img, file);
+                            } catch (err) {
+                                console.error('Image import failed:', err);
+                                alert('Could not import this image.');
+                            }
                         };
+                        img.onerror = function () { alert('Could not decode this image.'); };
                         img.src = e.target.result;
-                    } else if (file.name.endsWith('.jt')) {
+                    } else {
                         // If the file is a .JT file
                         loadPixelArrayFromJTFile(e.target.result);
                         drawPixels();
-                    } else {
-                        console.error('Unsupported file type');
                     }
                 };
 
-                if (file.name.endsWith('.jt')) {
+                if (isJT) {
                     reader.readAsText(file);
                 } else {
                     reader.readAsDataURL(file);
@@ -596,7 +612,7 @@ document.addEventListener('DOMContentLoaded', function() {
             ///////////////////////
             commitPendingStroke();
             const sizeDropdown      = document.getElementById("sizeDropdown");
-            const selectedSize      = sizeDropdown.value;
+            const selectedSize      = sizeDropdown.value || `${pixelHeight}x${pixelWidth}`;   // no matching preset: keep the current size
             const [height, width]   = selectedSize.split("x").map(Number);      //height & width were getting swapped here
 
             pixelHeight             = height;
@@ -1146,38 +1162,173 @@ function loadPixelArrayFromJTFile(data) {
         return frame;
     }
 
-    // Function to load pixel array from image (Open: the image replaces the whole document)
-    function loadPixelArrayFromImage(img) {
-        //update size format (only the panel presets are valid sizes)
-        const sizeSelect = document.getElementById("sizeDropdown");
-        const sizeValue = img.height.toString()+"x"+img.width.toString();
-        if (!Array.from(sizeSelect.options).some(o => o.value === sizeValue)) {
-            const sizes = Array.from(sizeSelect.options).map(o => o.textContent.trim()).join(', ');
-            alert(`This image is ${img.height} × ${img.width} pixels. Resize it to a panel size first: ${sizes}.`);
-            return;
-        }
-        sizeSelect.value=sizeValue;handleSizeChange();
-        //update mode format
-        document.getElementById("modeDropdown").value='static';handleModeChange();
+    // Function to load pixel array from image. Every picture goes through the Import image
+    // dialog (panel size, fit / fill / stretch, dithering); the document is untouched until
+    // the user confirms. image-import.js does the scaling and quantisation.
+    function loadPixelArrayFromImage(img, file) {
+        openImageImportDialog(img, file);
+    }
 
-        pixelArrayFrames = [[]];
+    // ---- Import image dialog (markup in index.html, ids imageImport*) ----
+    let imageImportState = null;   // { img, file, sourceWidth, sourceHeight, mode, cache, pixels, targetWidth, targetHeight, returnFocusTo }
+
+    const IMAGE_IMPORT_MODE_NOTES = {
+        fit: 'Fit keeps the whole picture and letterboxes the rest.',
+        fill: 'Fill covers the panel and crops the overflow, centred.',
+        stretch: 'Stretch fills the panel and ignores the aspect ratio.'
+    };
+
+    function imageImportEl(id) { return document.getElementById(id); }
+
+    function openImageImportDialog(img, file) {
+        const II = window.JTEdit.imageImport;
+        const modal = imageImportEl('imageImportModal');
+        if (!II || !modal) throw new Error('image-import.js is not loaded');
+        const { width: sourceWidth, height: sourceHeight } = II.sourceSize(img);
+        if (!sourceWidth || !sourceHeight) throw new Error('Image has no size');
+
+        // The size list mirrors the panel-size dropdown; default to the matching preset
+        // for a panel-sized picture, otherwise to the current canvas size
+        const sizeSelect = imageImportEl('imageImportSize');
+        sizeSelect.innerHTML = '';
+        II.presetSizes().forEach(p => {
+            const opt = document.createElement('option');
+            opt.value = p.value;
+            opt.textContent = p.label;
+            sizeSelect.appendChild(opt);
+        });
+        const exactPreset = II.isPresetSize(sourceWidth, sourceHeight);
+        sizeSelect.value = exactPreset ? `${sourceHeight}x${sourceWidth}` : `${pixelHeight}x${pixelWidth}`;
+        if (sizeSelect.selectedIndex < 0) sizeSelect.selectedIndex = 0;
+
+        imageImportState = {
+            img, file, sourceWidth, sourceHeight,
+            mode: 'fit', cache: null, pixels: null,
+            returnFocusTo: document.activeElement
+        };
+
+        // Dither by default when the panel is 3-bit and the picture has to be scaled
+        imageImportEl('imageImportDither').checked = colorFormat !== '24bit' && !exactPreset;
+        setImageImportMode('fit');
+
+        imageImportEl('imageImportSubtitle').textContent = (file && file.name ? file.name + ' · ' : '') +
+            'Scale the picture to a panel size (height × width). The preview shows exactly what will be imported.';
+        imageImportEl('imageImportSourceInfo').textContent = `${sourceHeight} × ${sourceWidth}`;
+        imageImportEl('imageImportBackgroundSwatch').style.background = rtmouseBtnColor;
+
+        modal.hidden = false;
+        modal.classList.add('modal--open');
+        modal.setAttribute('aria-hidden', 'false');
+        updateImageImportPreview();
+        sizeSelect.focus();
+    }
+
+    function setImageImportMode(mode) {
+        if (!imageImportState) return;
+        imageImportState.mode = mode;
+        imageImportEl('imageImportMode').querySelectorAll('button').forEach(btn => {
+            const active = btn.dataset.mode === mode;
+            btn.classList.toggle('btn--primary', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+
+    // Recompute the result for the current controls and draw it at an integer zoom
+    function updateImageImportPreview() {
+        const s = imageImportState;
+        if (!s) return;
+        const II = window.JTEdit.imageImport;
+        const [th, tw] = imageImportEl('imageImportSize').value.split('x').map(Number);
+        const exact = tw === s.sourceWidth && th === s.sourceHeight;
+        const quantize = colorFormat !== '24bit';
+        const ditherInput = imageImportEl('imageImportDither');
+
+        // Scaling is moot for a panel-sized picture; dithering only exists for 3-bit
+        imageImportEl('imageImportMode').querySelectorAll('button').forEach(btn => { btn.disabled = exact; });
+        imageImportEl('imageImportModeNote').textContent = exact
+            ? 'The picture is already panel-sized and is copied pixel for pixel.'
+            : IMAGE_IMPORT_MODE_NOTES[s.mode];
+        ditherInput.disabled = !quantize;
+        imageImportEl('imageImportDitherNote').textContent = quantize
+            ? 'Floyd–Steinberg error diffusion suggests shades with patterns of the 8 panel colours.'
+            : 'Not needed: a 24-bit document keeps the full colours.';
+        const dither = quantize && ditherInput.checked;
+
+        // The scaled picture depends only on size, mode and background; keep it across dither toggles
+        const key = `${tw}x${th}:${exact ? 'exact' : s.mode}:${rtmouseBtnColor}`;
+        if (!s.cache || s.cache.key !== key) {
+            s.cache = { key, canvas: II.renderToCanvas(s.img, tw, th, s.mode, rtmouseBtnColor) };
+        }
+        const pixels = II.canvasToPixelArray(s.cache.canvas, { quantize, dither });
+        s.pixels = pixels;
+        s.targetWidth = tw;
+        s.targetHeight = th;
+
+        const preview = imageImportEl('imageImportPreview');
+        const box = preview.parentElement;
+        const maxW = Math.max(160, (box && box.clientWidth ? box.clientWidth : 640) - 28);
+        const zoom = Math.max(1, Math.min(12, Math.floor(Math.min(maxW / tw, 192 / th))));
+        preview.width = tw * zoom;
+        preview.height = th * zoom;
+        const ctx = preview.getContext('2d');
+        for (let y = 0; y < th; y++) {
+            for (let x = 0; x < tw; x++) {
+                ctx.fillStyle = pixels[y][x];
+                ctx.fillRect(x * zoom, y * zoom, zoom, zoom);
+            }
+        }
+        imageImportEl('imageImportTargetInfo').textContent = `${th} × ${tw}`;
+    }
+
+    // Cancel, Escape, the close button and a click on the backdrop all end here: nothing changes
+    function closeImageImportDialog() {
+        const modal = imageImportEl('imageImportModal');
+        modal.classList.remove('modal--open');
+        modal.setAttribute('aria-hidden', 'true');
+        modal.hidden = true;
+        const s = imageImportState;
+        imageImportState = null;
+        if (s && s.returnFocusTo && s.returnFocusTo.focus) s.returnFocusTo.focus();
+    }
+
+    // Import: the chosen size becomes the panel size and the picture becomes frame 0 of a static image
+    function applyImageImport() {
+        const s = imageImportState;
+        if (!s || !s.pixels) return;
+        const { pixels, targetWidth: tw, targetHeight: th } = s;
+        closeImageImportDialog();
+
+        commitPendingStroke();
+        const sizeDropdown = document.getElementById('sizeDropdown');
+        const sizeValue = `${th}x${tw}`;
+        if (tw !== pixelWidth || th !== pixelHeight) {
+            sizeDropdown.value = sizeValue;
+            handleSizeChange();      // new blank canvas: resets frames, history, selection, format and zoom
+        } else if (sizeDropdown.value !== sizeValue) {
+            sizeDropdown.value = sizeValue;
+        }
+        // An imported picture is a static image
+        document.getElementById('modeDropdown').value = 'static'; handleModeChange();
+
+        // Hand the frames over whole, as the .jt loader does; drawPixels() picks frame 0 up
+        pixelArrayFrames = [pixels];
         currentFrameIndex = 0;
         totalFrames = 1;
-        // An opened image is always quantised to the 8 panel colours (Import frames
-        // follows the document's colour depth instead)
-        pixelArrayFrames[currentFrameIndex] = imageToFrame(img, true);
-        commitPendingStroke();
+        pixelHeight = th;
+        pixelWidth = tw;
         historyManager.clear();
         selectionManager.clear();
-        
+        if (window.JTEdit.timeline) window.JTEdit.timeline.invalidate();
+
         // Apply responsive scaling for loaded image
         applyResponsiveScaling();
-        
+        updateFrameDisplay();
+
         // Invalidate selection positioning cache when image loads with new dimensions
         if (window.JTEdit && window.JTEdit.currentSelectionManager) {
             window.JTEdit.currentSelectionManager.onLayoutChange();
         }
-        
+
         drawPixels();
         updateTextDisplay();
     }
@@ -1321,6 +1472,30 @@ function loadPixelArrayFromJTFile(data) {
     }
 
     // --- End Import frames ---
+
+    (function bindImageImportDialog() {
+        const modal = imageImportEl('imageImportModal');
+        if (!modal) return;
+        imageImportEl('imageImportSize').addEventListener('change', updateImageImportPreview);
+        imageImportEl('imageImportDither').addEventListener('change', updateImageImportPreview);
+        imageImportEl('imageImportMode').addEventListener('click', (e) => {
+            const btn = e.target.closest('button[data-mode]');
+            if (!btn || btn.disabled) return;
+            setImageImportMode(btn.dataset.mode);
+            updateImageImportPreview();
+        });
+        imageImportEl('imageImportApply').addEventListener('click', applyImageImport);
+        imageImportEl('imageImportCancel').addEventListener('click', closeImageImportDialog);
+        imageImportEl('imageImportClose').addEventListener('click', closeImageImportDialog);
+        modal.addEventListener('click', (e) => { if (e.target === modal) closeImageImportDialog(); });
+        // Escape cancels while the dialog is open (shortcuts are already swallowed by .modal--open)
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && modal.classList.contains('modal--open')) {
+                e.preventDefault();
+                closeImageImportDialog();
+            }
+        });
+    })();
 
     // Function to update text display below canvas with binary representation of 3-bit color space
     // function updateTextDisplay() moved outside event listener
@@ -1621,7 +1796,7 @@ function loadPixelArrayFromJTFile(data) {
     // Enhanced Size Change Handler with Scaling
     function enhancedHandleSizeChange() {
         const sizeDropdown = document.getElementById("sizeDropdown");
-        const selectedSizeNew = sizeDropdown.value;
+        const selectedSizeNew = sizeDropdown.value || `${pixelHeight}x${pixelWidth}`;   // no matching preset: keep the current size
         const [newHeight, newWidth] = selectedSizeNew.split("x").map(Number);
         
         // Check if there's content to scale
@@ -2253,7 +2428,7 @@ function swapColors() {
         greenBinaryArray[currentFrameIndex] = [];
         blueBinaryArray[currentFrameIndex] = [];
 
-        const rowLength = pixelArray[0].length;
+        const rowLength = (pixelArray && pixelArray.length > 0 && pixelArray[0]) ? pixelArray[0].length : 0;   // an empty canvas lists nothing instead of throwing
 
         for (let j = 0; j < rowLength; j++) {
             let redBinary = '';

@@ -23,6 +23,7 @@ This is a static web application with no build process:
 - `ui.js` - UI glue for the chrome: 3-bit palette swatches, status bar readouts, legends (no editor state of its own)
 - `timeline.js` - Animation frame thumbnails: click to select, drag to reorder (calls `selectFrame`/`moveFrame` in app.js)
 - `scaling.js` - Canvas scaling algorithms and the Resize canvas dialog
+- `image-import.js` - Image import: scales a picture to a panel size (fit / fill / stretch), 3-bit quantisation and Floyd–Steinberg dithering; the Import image dialog markup is in `index.html` and its wiring in `app.js`
 - `selection.js` - Rectangle selection, move, copy/cut/paste
 - `history.js` - Undo/redo command stack
 - `keyboard-shortcuts.js` - Keyboard shortcut registry (drives the DOM controls by id)
@@ -65,6 +66,8 @@ JT-Edit supports two color modes:
 - `importImage()` - Load and quantize images to 3-bit color
 - `parseJTFile()` - Decode a .jt file's text into frames without touching editor state (used by Open and Import frames)
 - `importFramesFromFiles()` - Import frames (Ctrl+Shift+O): insert the frames of .jt/image files after the current frame as one undo step
+- `loadPixelArrayFromImage()` → `openImageImportDialog()` / `applyImageImport()` - Import a .png or .jpg through the Import image dialog
+- `imageToPixelArray()` (image-import.js) - Scale an image to a panel size and quantize or dither it to the 3-bit palette
 
 ## Development Guidelines
 
